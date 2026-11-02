@@ -1,0 +1,24 @@
+packages:
+  - name: bot
+    functions:
+      - name: webhook
+        runtime: 'python:3.13'
+        web: raw
+        limits:
+          timeout: 30000
+          memory: 256
+        environment:
+          TELEGRAM_WEBHOOK_SECRET: "${TELEGRAM_WEBHOOK_SECRET}"
+          DO_API_KEY_ID: "${DO_API_KEY_ID}"
+          DO_API_SECRET: "${DO_API_SECRET}"
+      - name: transcribe
+        runtime: 'python:3.13'
+        web: false
+        limits:
+          timeout: 900000
+          memory: 256
+        environment:
+          TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN}"
+          OPENAI_API_KEY: "${OPENAI_API_KEY}"
+          ALLOWED_USER_IDS: "${ALLOWED_USER_IDS}"
+          TRANSCRIBE_MODEL: "${TRANSCRIBE_MODEL}"
