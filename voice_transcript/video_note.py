@@ -19,15 +19,25 @@ def _seekable_buffer() -> BinaryIO:
     return TemporaryFile()
 
 
+def _ffmpeg_executable() -> str:
+    if PACKAGED_FFMPEG.is_file():
+        # DigitalOcean extracts bundled files without their executable bits
+        if not os.access(PACKAGED_FFMPEG, os.X_OK):
+            PACKAGED_FFMPEG.chmod(0o755)
+        return str(PACKAGED_FFMPEG)
+
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        raise TranscribeError("FFmpeg is unavailable")
+    return ffmpeg
+
+
 def extract_audio(video: bytes, deadline: Deadline) -> bytes:
     if deadline.expired():
         raise TranscribeError("Audio extraction timed out")
 
-    ffmpeg = str(PACKAGED_FFMPEG) if PACKAGED_FFMPEG.is_file() else shutil.which("ffmpeg")
-    if ffmpeg is None:
-        raise TranscribeError("FFmpeg is unavailable")
-
     try:
+        ffmpeg = _ffmpeg_executable()
         with _seekable_buffer() as source, _seekable_buffer() as audio:
             source.write(video)
             source.seek(0)
