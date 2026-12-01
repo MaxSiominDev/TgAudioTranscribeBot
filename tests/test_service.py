@@ -8,6 +8,7 @@ import responses
 from voice_transcript import messages
 from voice_transcript.deadline import Deadline
 from voice_transcript.errors import TelegramApiError, TelegramTransportError
+from voice_transcript.ports import AudioFormat
 from voice_transcript.service import (
     FINAL_MESSAGE_BUDGET_SECONDS,
     HANDLER_BUDGET_SECONDS,
@@ -84,7 +85,9 @@ class FakeTranscriber:
         self.calls = 0
         self.deadlines: list[Deadline | None] = []
 
-    def transcribe(self, audio: bytes, deadline: Deadline | None = None) -> str:
+    def transcribe(
+        self, audio: bytes, deadline: Deadline | None = None, *, audio_format: AudioFormat = "ogg"
+    ) -> str:
         self.deadlines.append(deadline)
         self.calls += 1
         if self.error is not None:
@@ -176,7 +179,7 @@ def test_asks_for_voice_on_text(voice_update: dict[str, Any]) -> None:
 
     make_service(telegram, transcriber).handle(update)
 
-    assert telegram.sent == [(42, messages.SEND_VOICE, 10)]
+    assert telegram.sent == [(42, messages.SEND_RECORDING, 10)]
     assert transcriber.calls == 0
 
 
@@ -189,7 +192,7 @@ def test_asks_for_voice_on_sticker(voice_update: dict[str, Any]) -> None:
 
     make_service(telegram, transcriber).handle(update)
 
-    assert telegram.sent == [(42, messages.SEND_VOICE, 10)]
+    assert telegram.sent == [(42, messages.SEND_RECORDING, 10)]
     assert transcriber.calls == 0
 
 
@@ -215,7 +218,7 @@ def test_unknown_command_is_not_help(voice_update: dict[str, Any]) -> None:
 
     make_service(telegram, transcriber).handle(update)
 
-    assert telegram.sent == [(42, messages.SEND_VOICE, 10)]
+    assert telegram.sent == [(42, messages.SEND_RECORDING, 10)]
 
 
 def test_empty_transcript(voice_update: dict[str, Any]) -> None:
@@ -245,16 +248,28 @@ def test_unexpected_error(voice_update: dict[str, Any]) -> None:
     assert telegram.edited == [(42, 500, messages.TRANSCRIPTION_FAILED)]
 
 
-def test_rejects_too_large_file(voice_update: dict[str, Any]) -> None:
-    update = copy.deepcopy(voice_update)
-    update["message"]["voice"]["file_size"] = 20 * 1024 * 1024 + 1
+@pytest.mark.parametrize("media_type", ["voice", "video_note"])
+def test_rejects_too_large_file(request: pytest.FixtureRequest, media_type: str) -> None:
+    update = request.getfixturevalue(f"{media_type}_update")
+    update["message"][media_type]["file_size"] = 20 * 1024 * 1024 + 1
     telegram = FakeTelegram()
     transcriber = FakeTranscriber()
 
     make_service(telegram, transcriber).handle(update)
 
-    assert telegram.sent == [(42, messages.VOICE_TOO_LARGE, 10)]
+    assert telegram.sent == [(42, messages.RECORDING_TOO_LARGE, 10)]
     assert telegram.files == []
+    assert transcriber.calls == 0
+
+
+def test_invalid_video_note_is_not_sent_for_transcription(video_note_update: dict) -> None:
+    telegram = FakeTelegram()
+    transcriber = FakeTranscriber()
+
+    make_service(telegram, transcriber).handle(video_note_update)
+
+    assert telegram.sent == [(42, messages.TRANSCRIBING, 10)]
+    assert telegram.edited == [(42, 500, messages.TRANSCRIPTION_FAILED)]
     assert transcriber.calls == 0
 
 

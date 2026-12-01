@@ -1,12 +1,12 @@
 # Telegram Voice Transcript Bot
 
-A small Telegram bot that transcribes voice messages using the OpenAI API.
+A small Telegram bot that transcribes voice messages and circle videos using the OpenAI API.
 It runs on DigitalOcean Functions.
 
 ## Features
 
 - Detects the language automatically, including Russian, English, and Hebrew.
-- Supports forwarded voice messages.
+- Supports forwarded voice messages and circle videos.
 - Restricts access by Telegram user ID and works in private chats only.
 - Validates incoming webhooks with a secret token.
 - Splits long transcripts into multiple Telegram messages.
@@ -51,7 +51,7 @@ curl "https://api.telegram.org/bot<TOKEN>/setWebhook" \
   -d 'allowed_updates=["message"]'
 ```
 
-Send a voice message from an allowed account. The bot replies with
+Send a voice message or video note from an allowed account. The bot replies with
 `Transcribing...` and replaces it with the transcript when it is ready.
 
 ## Local development
@@ -71,15 +71,16 @@ Tests use mocked HTTP responses and do not call external APIs.
 
 - Bots can download files up to 20 MB through the Telegram Bot API.
 - The worker has a 15-minute execution limit.
-- Failed API requests are not retried automatically. Resend the voice message to try again.
+- Failed API requests are not retried automatically. Resend the message to try again.
 - Telegram webhook retries can occasionally cause duplicate replies.
 
 ## Privacy
 
-Audio is sent to the OpenAI API for transcription. The bot does not store audio
-or transcripts. Function logs contain metadata such as user IDs, duration, file
-size, and outcome, along with brief error descriptions. Audio, transcript text,
-bot tokens, and API keys are never logged.
+Audio is sent to the OpenAI API for transcription. For circle videos, the worker extracts
+the audio track in memory and sends only that track. The bot does not store recordings
+or transcripts. Function logs contain metadata such as user IDs, duration, file size,
+and outcome, along with brief error descriptions. Recordings, transcript text, bot
+tokens, and API keys are never logged.
 
 ## License
 
