@@ -3,10 +3,11 @@ from typing import Any
 
 
 @dataclass(frozen=True)
-class Voice:
+class Recording:
     file_id: str
     duration: int
     file_size: int | None
+    is_video_note: bool
 
 
 def get_message(update: dict[str, Any]) -> dict[str, Any] | None:
@@ -50,17 +51,21 @@ def get_text(message: dict[str, Any]) -> str | None:
     return text if isinstance(text, str) else None
 
 
-def get_voice(message: dict[str, Any]) -> Voice | None:
-    voice = message.get("voice")
-    if not isinstance(voice, dict):
+def get_recording(message: dict[str, Any]) -> Recording | None:
+    media = message.get("voice")
+    is_video_note = not isinstance(media, dict)
+    if is_video_note:
+        media = message.get("video_note")
+    if not isinstance(media, dict):
         return None
-    file_id = voice.get("file_id")
+    file_id = media.get("file_id")
     if not isinstance(file_id, str) or not file_id:
         return None
-    duration = voice.get("duration")
-    file_size = voice.get("file_size")
-    return Voice(
+    duration = media.get("duration")
+    file_size = media.get("file_size")
+    return Recording(
         file_id=file_id,
         duration=duration if isinstance(duration, int) else 0,
         file_size=file_size if isinstance(file_size, int) else None,
+        is_video_note=is_video_note,
     )

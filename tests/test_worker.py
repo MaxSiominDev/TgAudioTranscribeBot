@@ -1,11 +1,17 @@
 import importlib.util
+import json
 import logging
 import pathlib
+from email import policy
+from email.parser import BytesParser
+from io import BytesIO
 from typing import Any
 
+import av
 import pytest
+import responses
 
-from voice_transcript import worker
+from voice_transcript import messages, worker
 
 
 class FakeService:
@@ -32,6 +38,69 @@ def test_processes_update_from_event(
     worker.handle_worker_event({"update": voice_update}, None)
 
     assert service.updates == [voice_update]
+
+
+@pytest.fixture
+def video_note_mp4() -> bytes:
+    buffer = BytesIO()
+    with av.open(buffer, mode="w", format="mp4") as container:
+        video = container.add_stream("mpeg4", rate=24)
+        video.width = video.height = 32
+        audio = container.add_stream("aac", rate=48000)
+
+        video_frame = av.VideoFrame(32, 32, "yuv420p")
+        for plane in video_frame.planes:
+            plane.update(bytes(plane.buffer_size))
+        container.mux(video.encode(video_frame) + video.encode())
+
+        audio_frame = av.AudioFrame(format="fltp", layout="stereo", samples=1024)
+        audio_frame.sample_rate = 48000
+        for plane in audio_frame.planes:
+            plane.update(bytes(plane.buffer_size))
+        container.mux(audio.encode(audio_frame) + audio.encode())
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize("forwarded", [False, True])
+@responses.activate
+def test_transcribes_video_note(
+    monkeypatch: pytest.MonkeyPatch, video_note_update: dict, video_note_mp4: bytes, forwarded: bool
+) -> None:
+    set_required_env(monkeypatch)
+    if forwarded:
+        video_note_update["message"]["forward_origin"] = {"type": "user", "date": 1700000000}
+    telegram = "https://api.telegram.org"
+    responses.post(
+        f"{telegram}/bottoken/sendMessage", json={"ok": True, "result": {"message_id": 500}}
+    )
+    responses.post(
+        f"{telegram}/bottoken/getFile", json={"ok": True, "result": {"file_path": "video/file.mp4"}}
+    )
+    responses.get(f"{telegram}/file/bottoken/video/file.mp4", body=video_note_mp4)
+    responses.post("https://api.openai.com/v1/audio/transcriptions", json={"text": "hello"})
+    responses.post(f"{telegram}/bottoken/editMessageText", json={"ok": True})
+
+    worker.handle_worker_event({"update": video_note_update}, None)
+
+    placeholder, get_file, _, transcribe, reply = [call.request for call in responses.calls]
+    assert json.loads(placeholder.body) == {
+        "chat_id": 42,
+        "reply_to_message_id": 10,
+        "text": messages.TRANSCRIBING,
+    }
+    assert json.loads(get_file.body) == {"file_id": "video-note-1"}
+    assert json.loads(reply.body) == {"chat_id": 42, "message_id": 500, "text": "hello"}
+
+    headers = f"Content-Type: {transcribe.headers['Content-Type']}\r\n\r\n".encode()
+    form = BytesParser(policy=policy.default).parsebytes(headers + transcribe.body)
+    uploads = [part for part in form.iter_parts() if part.get_filename()]
+    assert len(uploads) == 1
+    upload = uploads[0]
+    assert upload.get_filename() == "audio.m4a"
+    assert upload.get_content_type() == "audio/mp4"
+    with av.open(BytesIO(upload.get_payload(decode=True))) as audio:
+        assert [stream.type for stream in audio.streams] == ["audio"]
+        assert any(packet.size for packet in audio.demux(audio.streams.audio[0]))
 
 
 def test_ignores_event_without_update(monkeypatch: pytest.MonkeyPatch) -> None:

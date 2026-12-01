@@ -5,12 +5,14 @@ import requests
 
 from voice_transcript.deadline import Deadline, timeout_for
 from voice_transcript.errors import TranscribeError
+from voice_transcript.ports import AudioFormat
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_MODEL = "gpt-transcribe"
 REQUEST_TIMEOUT = (10, 600)
+AUDIO_UPLOADS = {"ogg": ("voice.ogg", "audio/ogg"), "m4a": ("audio.m4a", "audio/mp4")}
 
 
 class OpenAIClient:
@@ -26,9 +28,12 @@ class OpenAIClient:
         self._session = session or requests.Session()
         self._base_url = base_url.rstrip("/")
 
-    def transcribe(self, audio: bytes, deadline: Deadline | None = None) -> str:
+    def transcribe(
+        self, audio: bytes, deadline: Deadline | None = None, *, audio_format: AudioFormat = "ogg"
+    ) -> str:
         url = f"{self._base_url}/audio/transcriptions"
-        files = {"file": ("voice.ogg", audio, "audio/ogg")}
+        filename, content_type = AUDIO_UPLOADS[audio_format]
+        files = {"file": (filename, audio, content_type)}
         data = {"model": self._model, "response_format": "json"}
         try:
             timeout = timeout_for(REQUEST_TIMEOUT, deadline)

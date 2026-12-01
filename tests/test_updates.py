@@ -2,10 +2,10 @@ from voice_transcript.updates import (
     get_chat_id,
     get_message,
     get_message_id,
+    get_recording,
     get_sender_id,
     get_text,
     get_update_id,
-    get_voice,
     is_private_chat,
 )
 
@@ -14,15 +14,30 @@ def test_extracts_voice(voice_update: dict) -> None:
     message = get_message(voice_update)
 
     assert message is not None
-    voice = get_voice(message)
+    voice = get_recording(message)
     assert voice is not None
     assert voice.file_id == "file-1"
     assert voice.duration == 5
     assert voice.file_size == 12345
+    assert not voice.is_video_note
 
 
 def test_voice_without_file_id_is_ignored() -> None:
-    assert get_voice({"voice": {"duration": 1}}) is None
+    assert get_recording({"voice": {"duration": 1}}) is None
+
+
+def test_extracts_video_note_without_file_size(video_note_update: dict) -> None:
+    recording = get_recording(video_note_update["message"])
+
+    assert recording is not None
+    assert recording.file_id == "video-note-1"
+    assert recording.duration == 5
+    assert recording.file_size is None
+    assert recording.is_video_note
+
+
+def test_regular_video_is_ignored() -> None:
+    assert get_recording({"video": {"file_id": "video-1"}}) is None
 
 
 def test_extracts_message_fields(voice_update: dict) -> None:

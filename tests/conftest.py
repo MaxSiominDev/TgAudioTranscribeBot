@@ -31,3 +31,11 @@ def forwarded_voice_update(voice_update: dict) -> dict:
     update = copy.deepcopy(voice_update)
     update["message"]["forward_origin"] = {"type": "user", "date": 1700000000}
     return update
+
+
+@pytest.fixture
+def video_note_update(voice_update: dict) -> dict:
+    message = voice_update["message"]
+    del message["voice"]
+    message["video_note"] = {"file_id": "video-note-1", "length": 384, "duration": 5}
+    return voice_update

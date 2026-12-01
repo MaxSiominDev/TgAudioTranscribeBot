@@ -1,6 +1,8 @@
-from typing import Protocol
+from typing import Literal, Protocol
 
 from voice_transcript.deadline import Deadline
+
+AudioFormat = Literal["ogg", "m4a"]
 
 
 class TelegramPort(Protocol):
@@ -30,4 +32,6 @@ class TelegramPort(Protocol):
 
 
 class TranscriberPort(Protocol):
-    def transcribe(self, audio: bytes, deadline: Deadline | None = None) -> str: ...
+    def transcribe(
+        self, audio: bytes, deadline: Deadline | None = None, *, audio_format: AudioFormat = "ogg"
+    ) -> str: ...

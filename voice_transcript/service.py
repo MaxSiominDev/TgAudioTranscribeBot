@@ -4,19 +4,20 @@ from typing import Any
 from voice_transcript import messages
 from voice_transcript.deadline import Deadline
 from voice_transcript.errors import BotError, TelegramError
-from voice_transcript.ports import TelegramPort, TranscriberPort
+from voice_transcript.ports import AudioFormat, TelegramPort, TranscriberPort
 from voice_transcript.text import split_text
 from voice_transcript.updates import (
-    Voice,
+    Recording,
     get_chat_id,
     get_message,
     get_message_id,
+    get_recording,
     get_sender_id,
     get_text,
     get_update_id,
-    get_voice,
     is_private_chat,
 )
+from voice_transcript.video_note import extract_audio
 
 logger = logging.getLogger(__name__)
 
@@ -69,24 +70,24 @@ class TranscriptionService:
             self._handle_text(message, text, deadline)
             return
 
-        voice = get_voice(message)
-        if voice is None:
-            self._send_reply(message, messages.SEND_VOICE, deadline)
+        recording = get_recording(message)
+        if recording is None:
+            self._send_reply(message, messages.SEND_RECORDING, deadline)
             return
 
-        self._handle_voice(message, voice, update_id, user_id, deadline)
+        self._handle_recording(message, recording, update_id, user_id, deadline)
 
     def _handle_text(self, message: dict[str, Any], text: str, deadline: Deadline) -> None:
         command = text.split(maxsplit=1)[0].split("@", 1)[0] if text.strip() else ""
         if command in {"/start", "/help"}:
             self._send_reply(message, messages.HELP, deadline)
             return
-        self._send_reply(message, messages.SEND_VOICE, deadline)
+        self._send_reply(message, messages.SEND_RECORDING, deadline)
 
-    def _handle_voice(
+    def _handle_recording(
         self,
         message: dict[str, Any],
-        voice: Voice,
+        recording: Recording,
         update_id: int | None,
         user_id: int,
         deadline: Deadline,
@@ -94,19 +95,19 @@ class TranscriptionService:
         chat_id = get_chat_id(message)
         message_id = get_message_id(message)
         if chat_id is None or message_id is None:
-            logger.info("Ignoring voice message without chat or message id")
+            logger.info("Ignoring recording without chat or message id")
             return
 
-        if voice.file_size is not None and voice.file_size > MAX_TELEGRAM_FILE_SIZE:
-            self._send_text(chat_id, messages.VOICE_TOO_LARGE, message_id, deadline)
+        if recording.file_size is not None and recording.file_size > MAX_TELEGRAM_FILE_SIZE:
+            self._send_text(chat_id, messages.RECORDING_TOO_LARGE, message_id, deadline)
             return
 
         logger.info(
-            "Transcribing voice message for update %s, user %s: duration=%ss size=%s",
+            "Transcribing recording for update %s, user %s: duration=%ss size=%s",
             update_id,
             user_id,
-            voice.duration,
-            voice.file_size,
+            recording.duration,
+            recording.file_size,
         )
         try:
             placeholder_id = self._telegram.send_message(
@@ -120,9 +121,15 @@ class TranscriptionService:
             return
 
         try:
-            file_path = self._telegram.get_file(voice.file_id, deadline=deadline)
+            file_path = self._telegram.get_file(recording.file_id, deadline=deadline)
             audio = self._telegram.download_file(file_path, deadline=deadline)
-            transcript = self._transcriber.transcribe(audio, deadline=deadline)
+            audio_format: AudioFormat = "ogg"
+            if recording.is_video_note:
+                audio = extract_audio(audio, deadline)
+                audio_format = "m4a"
+            transcript = self._transcriber.transcribe(
+                audio, deadline=deadline, audio_format=audio_format
+            )
         except BotError as exc:
             logger.warning(
                 "Transcription failed for update %s, user %s: %s",
@@ -161,7 +168,7 @@ class TranscriptionService:
             return
 
         logger.info(
-            "Transcribed voice message for update %s, user %s: %s characters",
+            "Transcribed recording for update %s, user %s: %s characters",
             update_id,
             user_id,
             len(transcript),
