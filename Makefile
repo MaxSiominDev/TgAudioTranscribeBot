@@ -17,7 +17,7 @@ stage:
 	cp project.yml build/deploy/
 	cp functions/webhook/__main__.py build/deploy/packages/bot/webhook/
 	cp functions/transcribe/__main__.py build/deploy/packages/bot/transcribe/
-	cp functions/transcribe/build.sh requirements.txt build/deploy/packages/bot/transcribe/
+	cp functions/transcribe/build.sh build/deploy/packages/bot/transcribe/
 	cp -r voice_transcript build/deploy/packages/bot/webhook/
 	cp -r voice_transcript build/deploy/packages/bot/transcribe/
 	find build/deploy -type d -name __pycache__ -prune -exec rm -rf {} +
