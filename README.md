@@ -17,6 +17,7 @@ It runs on DigitalOcean Functions.
 - An [OpenAI API key](https://platform.openai.com/api-keys).
 - A DigitalOcean account and [`doctl`](https://docs.digitalocean.com/reference/doctl/).
 - Python 3.13 or newer for local tests.
+- FFmpeg on `PATH` for local tests.
 
 ## Configuration
 

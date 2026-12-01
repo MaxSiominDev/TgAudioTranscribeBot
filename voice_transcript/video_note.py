@@ -1,35 +1,76 @@
-from io import BytesIO
-
-import av
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryFile
+from typing import BinaryIO
 
 from voice_transcript.deadline import Deadline
 from voice_transcript.errors import TranscribeError
 
+PACKAGED_FFMPEG = Path(__file__).resolve().parents[1] / "ffmpeg"
+FD_DIRECTORY = Path("/proc/self/fd" if sys.platform == "linux" else "/dev/fd")
+
+
+def _seekable_buffer() -> BinaryIO:
+    if sys.platform == "linux":
+        return os.fdopen(os.memfd_create("video-note"), "w+b")
+    return TemporaryFile()
+
 
 def extract_audio(video: bytes, deadline: Deadline) -> bytes:
-    remaining = deadline.remaining()
-    if remaining <= 0:
+    if deadline.expired():
         raise TranscribeError("Audio extraction timed out")
 
-    audio = BytesIO()
-    try:
-        with av.open(BytesIO(video), format="mov", timeout=remaining) as source:
-            if not source.streams.audio:
-                raise TranscribeError("Video note has no audio stream")
-            source_audio = source.streams.audio[0]
-            with av.open(audio, mode="w", format="mp4") as output:
-                output_audio = output.add_stream_from_template(source_audio)
-                for packet in source.demux(source_audio):
-                    if packet.dts is None:
-                        continue
-                    if deadline.expired():
-                        raise TranscribeError("Audio extraction timed out")
-                    packet.stream = output_audio
-                    output.mux(packet)
-    except av.FFmpegError:
-        raise TranscribeError("Could not extract audio from video note") from None
+    ffmpeg = str(PACKAGED_FFMPEG) if PACKAGED_FFMPEG.is_file() else shutil.which("ffmpeg")
+    if ffmpeg is None:
+        raise TranscribeError("FFmpeg is unavailable")
 
-    result = audio.getvalue()
-    if not result:
-        raise TranscribeError("Video note has no audio packets")
-    return result
+    try:
+        with _seekable_buffer() as source, _seekable_buffer() as audio:
+            source.write(video)
+            source.seek(0)
+            # MP4 requires seekable input and output, so use file descriptors instead of pipes
+            subprocess.run(
+                [
+                    ffmpeg,
+                    "-nostdin",
+                    "-loglevel",
+                    "error",
+                    "-y",
+                    "-abort_on",
+                    "empty_output",
+                    "-protocol_whitelist",
+                    "file",
+                    "-f",
+                    "mov",
+                    "-i",
+                    str(FD_DIRECTORY / "0"),
+                    "-map",
+                    "0:a:0",
+                    "-map_metadata",
+                    "-1",
+                    "-map_metadata:s:a",
+                    "-1",
+                    "-map_chapters",
+                    "-1",
+                    "-c:a",
+                    "copy",
+                    "-f",
+                    "mp4",
+                    str(FD_DIRECTORY / "1"),
+                ],
+                stdin=source,
+                stdout=audio,
+                stderr=subprocess.DEVNULL,
+                env={},
+                check=True,
+                timeout=deadline.remaining(),
+            )
+            audio.seek(0)
+            return audio.read()
+    except subprocess.TimeoutExpired:
+        raise TranscribeError("Audio extraction timed out") from None
+    except (OSError, subprocess.CalledProcessError):
+        raise TranscribeError("Could not extract audio from video note") from None

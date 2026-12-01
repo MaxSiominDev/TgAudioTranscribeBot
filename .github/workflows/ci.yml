@@ -13,6 +13,11 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
+      - run: make stage
+      - run: |
+          ./build.sh
+          echo "$PWD" >> "$GITHUB_PATH"
+        working-directory: build/deploy/packages/bot/transcribe
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
       - run: ruff format --check .
